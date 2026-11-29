@@ -1,0 +1,10 @@
+node_modules/
+dist/
+tmp/
+*.pdf
+*.png
+*.jpg
+*.jpeg
+.env*
+.DS_Store
+__pycache__/

@@ -1,0 +1,12 @@
+{
+  "name": "natchi-events",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "test": "node --test scripts/security.test.mjs",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/preview.mjs",
+    "prepare-update": "node scripts/prepare-update.mjs"
+  }
+}
