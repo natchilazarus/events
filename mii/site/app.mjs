@@ -119,6 +119,43 @@ function renderStack(record, parent, generation) {
   parent.append(stack);
 }
 
+function renderDocument(resource, section, generation) {
+  section.classList.add('document-card');
+  const details = document.createElement('details');details.className = 'document-preview';
+  const summary = document.createElement('summary');summary.textContent = `Preview PDF (${resource.pages.length} ${resource.pages.length === 1 ? 'page' : 'pages'})`;
+  const preview = document.createElement('div');preview.className = 'document-pages';
+  details.append(summary,preview);
+  let previewReady = false;
+  details.addEventListener('toggle',() => {
+    if (details.open && !previewReady && generation === renderGeneration) {
+      previewReady = true;renderStack(resource,preview,generation);
+    }
+  });
+  const actions = document.createElement('div');actions.className = 'document-actions';
+  const download = document.createElement('button');download.type = 'button';download.className = 'download-pdf';download.textContent = 'Download PDF';
+  const status = document.createElement('span');status.className = 'download-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
+  download.addEventListener('click',async () => {
+    download.disabled = true;download.textContent = 'Preparing PDF…';status.textContent = '';
+    try {
+      const source = resource.source;
+      if (!source || !/^content\/[a-z0-9-]+\.enc$/.test(source.path) || !/^[a-z0-9-]+$/.test(source.id)) throw new Error('PDF source unavailable');
+      const bytes = await open(key,await getFile('./' + source.path),'source:' + source.id);
+      if (new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-' || bytes.length !== source.bytes) throw new Error('Invalid PDF');
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),value => value.toString(16).padStart(2,'0')).join('');
+      if (digest !== source.sha256) throw new Error('PDF integrity check failed');
+      if (generation !== renderGeneration) return;
+      const url = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      const link = document.createElement('a');link.href = url;link.download = resource.title.replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'') + '.pdf';link.hidden = true;
+      document.body.append(link);link.click();link.remove();
+      setTimeout(() => URL.revokeObjectURL(url),30000);
+      status.textContent = 'PDF download started.';
+    } catch {
+      status.textContent = 'Unable to download the PDF. Please try again.';
+    } finally {download.disabled = false;download.textContent = 'Download PDF';}
+  });
+  actions.append(download,status);section.append(details,actions);
+}
+
 function render() {
   currentView = new URLSearchParams(location.search).get('view') === 'resources' ? 'resources' : 'slides';
   renderGeneration += 1;
@@ -147,7 +184,7 @@ function render() {
       const section = document.createElement('section');section.className='resource-section';
       const heading = document.createElement('h2');heading.className='resource-title';heading.textContent=resource.title;
       section.append(heading);main.append(section);
-      if(resource.kind === 'prompt')renderPrompt(resource,section);else renderStack(resource,section,generation);
+      if(resource.kind === 'prompt')renderPrompt(resource,section);else renderDocument(resource,section,generation);
     });
   }
 }
@@ -188,5 +225,6 @@ try {
     await unlock(restored);
   }
 } catch {try {sessionStorage.removeItem(storageKey);} catch {}}
+
 
 
