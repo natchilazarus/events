@@ -21,7 +21,9 @@ const input=JSON.parse(await readInput());
 if(typeof input.password!=='string'||!input.password.length)throw new Error('Password required');
 if(!input.slides&&!input.resources)throw new Error('Provide slides or resources');
 for(const item of [input.slides,...(input.resources||[])].filter(Boolean)){
-  if(typeof item.title!=='string'||!item.title.trim()||(!item.transfer&&!item.localFile))throw new Error('Each update needs a title and source');
+  const hasSource=item.kind==='prompt' ? typeof item.text==='string'&&item.text.trim().length>0 : !!(item.transfer||item.localFile);
+  if(typeof item.title!=='string'||!item.title.trim()||!hasSource)throw new Error('Each update needs a title and source or prompt text');
+  if(item.kind==='prompt'&&(!item.id||item===input.slides))throw new Error('Prompt resources need a stable resource id');
   if(item.id&&!/^[a-z0-9-]+$/.test(item.id))throw new Error('Invalid resource id');
 }
 await mkdir('site/content',{recursive:true});await mkdir('content',{recursive:true});
@@ -33,3 +35,4 @@ const encrypted=await seal(key,new TextEncoder().encode(JSON.stringify(plan)),'u
 await writeFile('site/content/crypto.json',JSON.stringify(config,null,2)+'\n');
 await writeFile('content/update.enc',Buffer.from(encrypted).toString('base64')+'\n');
 console.log(JSON.stringify({prepared:true,revision:plan.revision,slides:!!plan.slides,resources:plan.resources?.length||0}));
+

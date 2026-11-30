@@ -27,8 +27,48 @@ function safeRecord(record) {
 }
 
 function setManifest(value) {
-  if (!safeRecord(value.slides) || !Array.isArray(value.resources) || !value.resources.every(safeRecord)) throw new Error('Invalid content manifest');
+  const safeResource = resource => resource?.kind === 'prompt'
+    ? typeof resource.title === 'string' && typeof resource.text === 'string' && resource.text.trim().length > 0
+    : safeRecord(resource);
+  if (!safeRecord(value.slides) || !Array.isArray(value.resources) || !value.resources.every(safeResource)) throw new Error('Invalid content manifest');
   manifest = value;
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {await navigator.clipboard.writeText(text);return;} catch {}
+  }
+  const previousFocus = document.activeElement;
+  const buffer = document.createElement('textarea');
+  buffer.className = 'copy-buffer';buffer.value = text;buffer.readOnly = true;buffer.tabIndex = -1;
+  buffer.setAttribute('aria-hidden','true');
+  document.body.append(buffer);buffer.select();buffer.setSelectionRange(0,buffer.value.length);
+  let copied = false;
+  try {copied = document.execCommand('copy');} finally {buffer.remove();previousFocus?.focus({preventScroll:true});}
+  if (!copied) throw new Error('Clipboard unavailable');
+}
+
+function renderPrompt(resource, section) {
+  section.classList.add('prompt-card');
+  const description = document.createElement('p');description.className = 'prompt-description';
+  description.textContent = 'Copy this prompt and paste it into your preferred AI tool to start the activity.';
+  const actions = document.createElement('div');actions.className = 'prompt-actions';
+  const copy = document.createElement('button');copy.type = 'button';copy.className = 'copy-prompt';copy.textContent = 'Copy prompt';
+  const status = document.createElement('span');status.className = 'copy-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
+  const details = document.createElement('details');details.className = 'prompt-details';
+  const summary = document.createElement('summary');summary.textContent = 'Read the full prompt';
+  const text = document.createElement('pre');text.className = 'prompt-text';text.textContent = resource.text;text.tabIndex = 0;
+  details.append(summary,text);
+  copy.addEventListener('click',async () => {
+    copy.disabled = true;status.textContent = '';
+    try {
+      await copyText(resource.text);
+      copy.textContent = 'Copied!';status.textContent = 'Prompt copied. Paste it into your AI tool.';
+    } catch {
+      details.open = true;status.textContent = 'Copy was blocked. Select and copy the prompt below.';text.focus();
+    } finally {copy.disabled = false;}
+  });
+  actions.append(copy,status);section.append(description,actions,details);
 }
 
 async function loadPage(figure, page, generation) {
@@ -105,7 +145,8 @@ function render() {
     manifest.resources.forEach(resource => {
       const section = document.createElement('section');section.className='resource-section';
       const heading = document.createElement('h2');heading.className='resource-title';heading.textContent=resource.title;
-      section.append(heading);main.append(section);renderStack(resource,section,generation);
+      section.append(heading);main.append(section);
+      if(resource.kind === 'prompt')renderPrompt(resource,section);else renderStack(resource,section,generation);
     });
   }
 }
@@ -146,3 +187,4 @@ try {
     await unlock(restored);
   }
 } catch {try {sessionStorage.removeItem(storageKey);} catch {}}
+
