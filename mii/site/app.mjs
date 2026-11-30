@@ -142,7 +142,8 @@ function render() {
     main.append(title);renderStack(manifest.slides,main,generation);
   } else if (manifest.resources.length) {
     const title = document.createElement('h1');title.className='page-title';title.textContent='Resources';main.append(title);
-    manifest.resources.forEach(resource => {
+    manifest.resources.forEach((resource,index) => {
+      if(index>0){const divider=document.createElement('hr');divider.className='resource-divider';main.append(divider);}
       const section = document.createElement('section');section.className='resource-section';
       const heading = document.createElement('h2');heading.className='resource-title';heading.textContent=resource.title;
       section.append(heading);main.append(section);
@@ -187,4 +188,5 @@ try {
     await unlock(restored);
   }
 } catch {try {sessionStorage.removeItem(storageKey);} catch {}}
+
 
