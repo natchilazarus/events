@@ -6,35 +6,18 @@
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
   <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
-  <title>Private event</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Webinar Resources | Natchi Lazarus</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=20261130-session2v1">
-  <script type="module" src="./app.mjs?v=20261130-session2v1"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261130-resources-only1">
+  <script type="module" src="./app.mjs?v=20261130-resources-only1"></script>
 </head>
 <body>
-  <section class="gate" id="gate" aria-labelledby="gate-title">
-    <form id="unlock-form" class="unlock-card">
-      <svg class="lock-icon" aria-hidden="true" viewBox="0 0 32 32" fill="none"><rect x="7" y="13" width="18" height="14" rx="4" stroke="currentColor" stroke-width="2"/><path d="M11 13V9a5 5 0 0 1 10 0v4M16 19v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <h1 id="gate-title">Private event</h1>
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required aria-describedby="unlock-error" spellcheck="false" autocapitalize="off">
-      <p id="unlock-error" class="error" role="status" aria-live="polite"></p>
-      <button id="unlock-button" type="submit">View slides</button>
-    </form>
-  </section>
-  <div id="viewer" hidden>
-    <header class="site-header">
-      <nav aria-label="Main navigation">
-        <a id="slides-link" href="?view=slides" aria-current="page">Slides</a>
-        <a id="resources-link" href="?view=resources">Resources</a>
-      </nav>
-    </header>
-    <main id="main" tabindex="-1"></main>
-  </div>
-  <noscript><p class="noscript">Please enable JavaScript to unlock the slides.</p></noscript>
+  <main id="main" tabindex="-1" aria-busy="true">
+    <h1 class="page-title">Resources</h1>
+    <p class="loading-status" role="status">Loading resources…</p>
+  </main>
+  <noscript><p class="noscript">Please enable JavaScript to view the resources.</p></noscript>
 </body>
 </html>
-
-
 

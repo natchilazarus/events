@@ -1,38 +1,18 @@
-import {deriveKey, open, fromBase64, toBase64} from './crypto.mjs';
-
-const gate = document.querySelector('#gate');
-const viewer = document.querySelector('#viewer');
-const form = document.querySelector('#unlock-form');
-const input = document.querySelector('#password');
-const button = document.querySelector('#unlock-button');
-const error = document.querySelector('#unlock-error');
 const main = document.querySelector('#main');
-const storageKey = 'events-unlock-v1:' + location.pathname;
-const objectUrls = new Set();
-let key, manifest, observer, currentView;
+let observer;
 let renderGeneration = 0;
 
-async function getFile(path) {
-  const response = await fetch(new URL(path, location.href), {cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer'});
-  if (!response.ok) throw new Error('File unavailable');
-  return new Uint8Array(await response.arrayBuffer());
+function safePrompt(prompt) {
+  return prompt && typeof prompt.title === 'string' && typeof prompt.text === 'string' && prompt.text.trim().length > 0;
 }
 
-async function readManifest(candidate) {
-  return JSON.parse(new TextDecoder().decode(await open(candidate, await getFile('./content/manifest.enc'), 'manifest')));
-}
-
-function safeRecord(record) {
-  return record && typeof record.title === 'string' && Array.isArray(record.pages) && record.pages.every(page => /^content\/[a-z0-9-]+\.enc$/.test(page.path) && /^[a-z0-9-]+$/.test(page.id) && Number.isFinite(page.ratio) && page.ratio > 0);
-}
-
-function setManifest(value) {
-  const safePrompt = prompt => prompt && typeof prompt.title === 'string' && typeof prompt.text === 'string' && prompt.text.trim().length > 0;
-  const safeResource = resource => resource?.kind === 'prompt-set'
-    ? typeof resource.title === 'string' && Array.isArray(resource.prompts) && resource.prompts.length > 0 && resource.prompts.every(safePrompt)
-    : resource?.kind === 'prompt' ? safePrompt(resource) : safeRecord(resource);
-  if (!safeRecord(value.slides) || !Array.isArray(value.resources) || !value.resources.every(safeResource)) throw new Error('Invalid content manifest');
-  manifest = value;
+function safeResource(resource) {
+  if(resource?.kind === 'prompt')return safePrompt(resource);
+  if(resource?.kind === 'prompt-set')return typeof resource.title === 'string' && Array.isArray(resource.prompts) && resource.prompts.length > 0 && resource.prompts.every(safePrompt);
+  return resource?.kind === 'document' && typeof resource.title === 'string'
+    && /^content\/[a-z0-9-]+\.pdf$/.test(resource.source?.path)
+    && Array.isArray(resource.pages) && resource.pages.length > 0
+    && resource.pages.every(page => /^content\/[a-z0-9-]+\.jpg$/.test(page.path) && Number.isFinite(page.ratio) && page.ratio > 0);
 }
 
 async function copyText(text) {
@@ -90,50 +70,32 @@ function renderPromptSet(resource, section) {
   });
 }
 
+
 async function loadPage(figure, page, generation) {
-  if (figure.dataset.loading === 'yes') return;
+  if(figure.dataset.loading === 'yes')return;
   figure.dataset.loading = 'yes';
-  const pageKey = key;
   try {
-    const bytes = await open(pageKey, await getFile('./' + page.path), 'page:' + page.id);
-    if (generation !== renderGeneration) return;
-    const url = URL.createObjectURL(new Blob([bytes], {type:'image/jpeg'}));
-    objectUrls.add(url);
     const image = document.createElement('img');
-    image.alt = page.alt || 'Slide';
-    image.decoding = 'async';
-    image.src = url;
+    image.alt = page.alt || 'PDF page';image.decoding = 'async';image.src = new URL('./' + page.path,location.href).href;
     await image.decode();
-    if (generation !== renderGeneration) {URL.revokeObjectURL(url);objectUrls.delete(url);return;}
-    figure.replaceChildren(image);
-    figure.classList.remove('pending');
-    figure.removeAttribute('aria-busy');
+    if(generation !== renderGeneration)return;
+    figure.replaceChildren(image);figure.classList.remove('pending');figure.removeAttribute('aria-busy');
   } catch {
-    if (generation !== renderGeneration) return;
-    figure.dataset.loading = 'no';
-    figure.removeAttribute('aria-busy');
-    const wrapper = document.createElement('div');
-    wrapper.className = 'slide-error';
-    const retry = document.createElement('button');
-    retry.textContent = 'Reload slide';
-    retry.addEventListener('click', () => {figure.replaceChildren();void loadPage(figure,page,generation);});
-    wrapper.append(retry);
-    figure.replaceChildren(wrapper);
+    if(generation !== renderGeneration)return;
+    figure.dataset.loading = 'no';figure.removeAttribute('aria-busy');
+    const wrapper = document.createElement('div');wrapper.className = 'page-error';
+    const retry = document.createElement('button');retry.type = 'button';retry.textContent = 'Reload page';
+    retry.addEventListener('click',() => {figure.replaceChildren();void loadPage(figure,page,generation);});
+    wrapper.append(retry);figure.replaceChildren(wrapper);
   }
 }
 
 function renderStack(record, parent, generation) {
-  const stack = document.createElement('div');
-  stack.className = 'slide-stack';
+  const stack = document.createElement('div');stack.className = 'document-stack';
   record.pages.forEach((page,index) => {
-    const figure = document.createElement('figure');
-    figure.className = 'slide pending';
-    figure.style.aspectRatio = String(page.ratio);
-    figure.setAttribute('aria-busy','true');
-    figure.setAttribute('aria-label', page.alt || `Slide ${index + 1}`);
-    figure._page = page;
-    stack.append(figure);
-    observer.observe(figure);
+    const figure = document.createElement('figure');figure.className = 'document-page pending';figure.style.aspectRatio = String(page.ratio);
+    figure.setAttribute('aria-busy','true');figure.setAttribute('aria-label',page.alt || `Page ${index + 1}`);figure._page = page;
+    stack.append(figure);observer.observe(figure);
   });
   parent.append(stack);
 }
@@ -142,113 +104,56 @@ function renderDocument(resource, section, generation) {
   section.classList.add('document-card');
   const details = document.createElement('details');details.className = 'document-preview';
   const summary = document.createElement('summary');summary.textContent = `Preview PDF (${resource.pages.length} ${resource.pages.length === 1 ? 'page' : 'pages'})`;
-  const preview = document.createElement('div');preview.className = 'document-pages';
-  details.append(summary,preview);
+  const preview = document.createElement('div');preview.className = 'document-pages';details.append(summary,preview);
   let previewReady = false;
   details.addEventListener('toggle',() => {
-    if (details.open && !previewReady && generation === renderGeneration) {
-      previewReady = true;renderStack(resource,preview,generation);
-    }
+    if(details.open && !previewReady && generation === renderGeneration){previewReady = true;renderStack(resource,preview,generation);}
   });
   const actions = document.createElement('div');actions.className = 'document-actions';
-  const download = document.createElement('button');download.type = 'button';download.className = 'download-pdf';download.textContent = 'Download PDF';
-  const status = document.createElement('span');status.className = 'download-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
-  download.addEventListener('click',async () => {
-    download.disabled = true;download.textContent = 'Preparing PDF…';status.textContent = '';
-    try {
-      const source = resource.source;
-      if (!source || !/^content\/[a-z0-9-]+\.enc$/.test(source.path) || !/^[a-z0-9-]+$/.test(source.id)) throw new Error('PDF source unavailable');
-      const bytes = await open(key,await getFile('./' + source.path),'source:' + source.id);
-      if (new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-' || bytes.length !== source.bytes) throw new Error('Invalid PDF');
-      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),value => value.toString(16).padStart(2,'0')).join('');
-      if (digest !== source.sha256) throw new Error('PDF integrity check failed');
-      if (generation !== renderGeneration) return;
-      const url = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-      const link = document.createElement('a');link.href = url;link.download = resource.title.replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'') + '.pdf';link.hidden = true;
-      document.body.append(link);link.click();link.remove();
-      setTimeout(() => URL.revokeObjectURL(url),30000);
-      status.textContent = 'PDF download started.';
-    } catch {
-      status.textContent = 'Unable to download the PDF. Please try again.';
-    } finally {download.disabled = false;download.textContent = 'Download PDF';}
-  });
-  actions.append(download,status);section.append(details,actions);
+  const download = document.createElement('a');download.className = 'download-pdf';download.textContent = 'Download PDF';
+  download.href = './' + resource.source.path;download.download = resource.title.replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'') + '.pdf';
+  actions.append(download);section.append(details,actions);
 }
 
-function render() {
-  currentView = new URLSearchParams(location.search).get('view') === 'resources' ? 'resources' : 'slides';
-  renderGeneration += 1;
-  const generation = renderGeneration;
-  observer?.disconnect();
-  objectUrls.forEach(url => URL.revokeObjectURL(url));
-  objectUrls.clear();
-  main.replaceChildren();
+function render(resources) {
+  renderGeneration += 1;const generation = renderGeneration;
+  observer?.disconnect();main.replaceChildren();
   observer = new IntersectionObserver(entries => {
     entries.forEach(entry => {
-      if (entry.isIntersecting) {observer.unobserve(entry.target);void loadPage(entry.target,entry.target._page,generation);}
+      if(entry.isIntersecting){observer.unobserve(entry.target);void loadPage(entry.target,entry.target._page,generation);}
     });
-  }, {rootMargin:'1000px 0px'});
-  for (const view of ['slides','resources']) {
-    const link = document.querySelector('#' + view + '-link');
-    if (currentView === view) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
-  }
-  document.title = (currentView === 'slides' ? manifest.slides.title : 'Resources') + ' | Private event';
-  if (currentView === 'slides') {
-    const title = document.createElement('h1');title.className='page-title';title.textContent=manifest.slides.title;
-    main.append(title);renderStack(manifest.slides,main,generation);
-  } else if (manifest.resources.length) {
-    const title = document.createElement('h1');title.className='page-title';title.textContent='Resources';main.append(title);
-    let session2HeadingAdded = false;
-    manifest.resources.forEach((resource,index) => {
-      if(index>0){const divider=document.createElement('hr');divider.className='resource-divider';main.append(divider);}
-      if(resource.session === 2 && !session2HeadingAdded){
-        const sessionTitle = document.createElement('h2');sessionTitle.className = 'session-title';sessionTitle.textContent = 'Session 2: AI-Powered Measurement';main.append(sessionTitle);session2HeadingAdded = true;
-      }
-      const section = document.createElement('section');section.className='resource-section';
-      const heading = document.createElement(resource.session === 2 ? 'h3' : 'h2');heading.className='resource-title';heading.textContent=resource.title;
-      section.append(heading);main.append(section);
-      if(resource.kind === 'prompt')renderPrompt(resource,section);else if(resource.kind === 'prompt-set')renderPromptSet(resource,section);else renderDocument(resource,section,generation);
-    });
-  }
+  },{rootMargin:'1000px 0px'});
+  const title = document.createElement('h1');title.className = 'page-title';title.textContent = 'Resources';main.append(title);
+  let session2HeadingAdded = false;
+  resources.forEach((resource,index) => {
+    if(index > 0){const divider = document.createElement('hr');divider.className = 'resource-divider';main.append(divider);}
+    if(resource.session === 2 && !session2HeadingAdded){
+      const heading = document.createElement('h2');heading.className = 'session-title';heading.textContent = 'Session 2: AI-Powered Measurement';main.append(heading);session2HeadingAdded = true;
+    }
+    const section = document.createElement('section');section.className = 'resource-section';
+    const heading = document.createElement(resource.session === 2 ? 'h3' : 'h2');heading.className = 'resource-title';heading.textContent = resource.title;
+    section.append(heading);main.append(section);
+    if(resource.kind === 'prompt')renderPrompt(resource,section);else if(resource.kind === 'prompt-set')renderPromptSet(resource,section);else renderDocument(resource,section,generation);
+  });
+  main.setAttribute('aria-busy','false');
 }
 
-async function unlock(candidate) {
-  const value = await readManifest(candidate);
-  setManifest(value);
-  key = candidate;
-  gate.hidden = true;viewer.hidden = false;
-  try {sessionStorage.setItem(storageKey, toBase64(new Uint8Array(await crypto.subtle.exportKey('raw', key))));} catch {}
-  input.value = '';
-  render();
-}
-
-form.addEventListener('submit', async event => {
-  event.preventDefault();
-  button.disabled=true;button.textContent='Opening…';input.setAttribute('aria-invalid','false');error.textContent='';
+async function start() {
+  main.setAttribute('aria-busy','true');
   try {
-    const response = await fetch('./content/crypto.json', {cache:'no-store'});
-    if (!response.ok) throw new Error('Configuration unavailable');
-    const config = await response.json();
-    const candidate = await deriveKey(input.value,config);
-    try {await unlock(candidate);} catch (e) {if(e.name==='OperationError') {error.textContent='That password is incorrect. Please try again.';input.setAttribute('aria-invalid','true');input.focus();} else throw e;}
-  } catch {error.textContent='Unable to load the slides. Please refresh and try again.';}
-  finally {button.disabled=false;button.textContent='View slides';}
-});
-
-for (const view of ['slides','resources']) document.querySelector('#'+view+'-link').addEventListener('click',event=>{
-  if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-  event.preventDefault();history.pushState({},'',event.currentTarget.href);render();scrollTo({top:0,behavior:'instant'});main.focus({preventScroll:true});
-});
-addEventListener('popstate',()=>{if(manifest)render();});
-
-try {
-  const saved = sessionStorage.getItem(storageKey);
-  if (saved) {
-    const restored = await crypto.subtle.importKey('raw',fromBase64(saved),{name:'AES-GCM'},true,['encrypt','decrypt']);
-    await unlock(restored);
+    const response = await fetch('./content/resources.json',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!response.ok)throw new Error('Resources unavailable');
+    const manifest = await response.json();
+    if(manifest.format !== 1 || !Array.isArray(manifest.resources) || !manifest.resources.every(safeResource))throw new Error('Invalid resource manifest');
+    render(manifest.resources);
+  } catch {
+    main.setAttribute('aria-busy','false');main.replaceChildren();
+    const title = document.createElement('h1');title.className = 'page-title';title.textContent = 'Resources';
+    const message = document.createElement('p');message.className = 'load-error';message.setAttribute('role','alert');message.textContent = 'Unable to load the resources. Please try again.';
+    const retry = document.createElement('button');retry.type = 'button';retry.className = 'copy-prompt';retry.textContent = 'Try again';retry.addEventListener('click',() => {void start();});
+    main.append(title,message,retry);
   }
-} catch {try {sessionStorage.removeItem(storageKey);} catch {}}
+}
 
-
-
+void start();
 
