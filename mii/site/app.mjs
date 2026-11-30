@@ -124,14 +124,19 @@ function render(resources) {
     });
   },{rootMargin:'1000px 0px'});
   const title = document.createElement('h1');title.className = 'page-title';title.textContent = 'Resources';main.append(title);
+  const subtitle = document.createElement('p');subtitle.className = 'page-subtitle';subtitle.textContent = "For MII MENA Webinar - Dec 2026, by Natchi Lazarus";main.append(subtitle);
+  let session1HeadingAdded = false;
   let session2HeadingAdded = false;
   resources.forEach((resource,index) => {
     if(index > 0){const divider = document.createElement('hr');divider.className = 'resource-divider';main.append(divider);}
+    if(resource.session !== 2 && !session1HeadingAdded){
+      const heading = document.createElement('h2');heading.className = 'session-title';heading.textContent = 'Session 1';main.append(heading);session1HeadingAdded = true;
+    }
     if(resource.session === 2 && !session2HeadingAdded){
       const heading = document.createElement('h2');heading.className = 'session-title';heading.textContent = 'Session 2: AI-Powered Measurement';main.append(heading);session2HeadingAdded = true;
     }
     const section = document.createElement('section');section.className = 'resource-section';
-    const heading = document.createElement(resource.session === 2 ? 'h3' : 'h2');heading.className = 'resource-title';heading.textContent = resource.title;
+    const heading = document.createElement('h3');heading.className = 'resource-title';heading.textContent = resource.title;
     section.append(heading);main.append(section);
     if(resource.kind === 'prompt')renderPrompt(resource,section);else if(resource.kind === 'prompt-set')renderPromptSet(resource,section);else renderDocument(resource,section,generation);
   });
@@ -151,7 +156,8 @@ async function start() {
     const title = document.createElement('h1');title.className = 'page-title';title.textContent = 'Resources';
     const message = document.createElement('p');message.className = 'load-error';message.setAttribute('role','alert');message.textContent = 'Unable to load the resources. Please try again.';
     const retry = document.createElement('button');retry.type = 'button';retry.className = 'copy-prompt';retry.textContent = 'Try again';retry.addEventListener('click',() => {void start();});
-    main.append(title,message,retry);
+    const subtitle = document.createElement('p');subtitle.className = 'page-subtitle';subtitle.textContent = "For MII MENA Webinar - Dec 2026, by Natchi Lazarus";
+    main.append(title,subtitle,message,retry);
   }
 }
 
