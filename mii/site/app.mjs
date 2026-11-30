@@ -27,9 +27,10 @@ function safeRecord(record) {
 }
 
 function setManifest(value) {
-  const safeResource = resource => resource?.kind === 'prompt'
-    ? typeof resource.title === 'string' && typeof resource.text === 'string' && resource.text.trim().length > 0
-    : safeRecord(resource);
+  const safePrompt = prompt => prompt && typeof prompt.title === 'string' && typeof prompt.text === 'string' && prompt.text.trim().length > 0;
+  const safeResource = resource => resource?.kind === 'prompt-set'
+    ? typeof resource.title === 'string' && Array.isArray(resource.prompts) && resource.prompts.length > 0 && resource.prompts.every(safePrompt)
+    : resource?.kind === 'prompt' ? safePrompt(resource) : safeRecord(resource);
   if (!safeRecord(value.slides) || !Array.isArray(value.resources) || !value.resources.every(safeResource)) throw new Error('Invalid content manifest');
   manifest = value;
 }
@@ -52,6 +53,10 @@ function renderPrompt(resource, section) {
   section.classList.add('prompt-card');
   const description = document.createElement('p');description.className = 'prompt-description';
   description.textContent = 'Copy this prompt and paste it into your preferred AI tool to start the activity.';
+  section.append(description);renderPromptControls(resource,section);
+}
+
+function renderPromptControls(resource, section) {
   const actions = document.createElement('div');actions.className = 'prompt-actions';
   const copy = document.createElement('button');copy.type = 'button';copy.className = 'copy-prompt';copy.textContent = 'Copy prompt';
   const status = document.createElement('span');status.className = 'copy-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');
@@ -68,7 +73,21 @@ function renderPrompt(resource, section) {
       details.open = true;status.textContent = 'Copy was blocked. Select and copy the prompt below.';text.focus();
     } finally {copy.disabled = false;}
   });
-  actions.append(copy,status);section.append(description,actions,details);
+  actions.append(copy,status);section.append(actions,details);
+}
+
+function renderPromptSet(resource, section) {
+  section.classList.add('prompt-card','prompt-set');
+  const description = document.createElement('p');description.className = 'prompt-description';description.textContent = resource.description || '';
+  section.append(description);
+  if(resource.url && /^https:\/\//.test(resource.url)){
+    const link = document.createElement('a');link.className = 'platform-link';link.href = resource.url;link.target = '_blank';link.rel = 'noopener noreferrer';link.textContent = resource.linkLabel || 'Open platform';section.append(link);
+  }
+  resource.prompts.forEach(prompt => {
+    const item = document.createElement('section');item.className = 'prompt-item';
+    const title = document.createElement('h4');title.className = 'prompt-item-title';title.textContent = prompt.title;
+    item.append(title);renderPromptControls(prompt,item);section.append(item);
+  });
 }
 
 async function loadPage(figure, page, generation) {
@@ -179,12 +198,16 @@ function render() {
     main.append(title);renderStack(manifest.slides,main,generation);
   } else if (manifest.resources.length) {
     const title = document.createElement('h1');title.className='page-title';title.textContent='Resources';main.append(title);
+    let session2HeadingAdded = false;
     manifest.resources.forEach((resource,index) => {
       if(index>0){const divider=document.createElement('hr');divider.className='resource-divider';main.append(divider);}
+      if(resource.session === 2 && !session2HeadingAdded){
+        const sessionTitle = document.createElement('h2');sessionTitle.className = 'session-title';sessionTitle.textContent = 'Session 2: AI-Powered Measurement';main.append(sessionTitle);session2HeadingAdded = true;
+      }
       const section = document.createElement('section');section.className='resource-section';
-      const heading = document.createElement('h2');heading.className='resource-title';heading.textContent=resource.title;
+      const heading = document.createElement(resource.session === 2 ? 'h3' : 'h2');heading.className='resource-title';heading.textContent=resource.title;
       section.append(heading);main.append(section);
-      if(resource.kind === 'prompt')renderPrompt(resource,section);else renderDocument(resource,section,generation);
+      if(resource.kind === 'prompt')renderPrompt(resource,section);else if(resource.kind === 'prompt-set')renderPromptSet(resource,section);else renderDocument(resource,section,generation);
     });
   }
 }
@@ -225,6 +248,7 @@ try {
     await unlock(restored);
   }
 } catch {try {sessionStorage.removeItem(storageKey);} catch {}}
+
 
 
 

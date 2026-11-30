@@ -70,7 +70,10 @@ if(plan.revision!==manifest.appliedUpdateId){
     for(const resource of plan.resources){
       if(!resource.id)throw new Error('Resources need a stable id for future updates.');
       let record;
-      if(resource.kind==='prompt'){
+      if(resource.kind==='prompt-set'){
+        if(typeof resource.title!=='string'||!resource.title.trim()||!Array.isArray(resource.prompts)||!resource.prompts.length||!resource.prompts.every(prompt=>typeof prompt.title==='string'&&prompt.title.trim()&&typeof prompt.text==='string'&&prompt.text.trim()))throw new Error('Prompt sets need a title and valid prompts.');
+        record={id:resource.id,kind:'prompt-set',title:resource.title,session:resource.session||null,description:resource.description||'',url:resource.url||null,linkLabel:resource.linkLabel||null,prompts:resource.prompts.map(prompt=>({title:prompt.title,text:prompt.text})),version:resource.version||'v1',updatedAt:new Date().toISOString()};
+      }else if(resource.kind==='prompt'){
         if(typeof resource.title!=='string'||!resource.title.trim()||typeof resource.text!=='string'||!resource.text.trim())throw new Error('Prompt resources need a title and text.');
         record={id:resource.id,kind:'prompt',title:resource.title,text:resource.text,version:resource.version||'v1',updatedAt:new Date().toISOString()};
       }else record=await renderDocument(resource,'resource');
@@ -86,7 +89,7 @@ if(plan.revision!==manifest.appliedUpdateId){
 // Retain only the current encrypted files; prior versions remain in Git history.
 const retained=new Set(['manifest.enc','crypto.json']);
 for(const document of [manifest.slides,...manifest.resources]){
-  if(document.kind==='prompt')continue;
+  if(['prompt','prompt-set'].includes(document.kind))continue;
   retained.add(document.source.path.split('/').at(-1));
   for(const page of document.pages)retained.add(page.path.split('/').at(-1));
 }
@@ -102,4 +105,5 @@ for(const file of publicFiles.filter(name=>/\.(html|mjs|css|json|txt)$/i.test(na
   if(body.includes(password)||body.includes('download_url')||body.includes('oaiusercontent.com'))throw new Error('Private build data found in the published output.');
 }
 console.log(`Ready to publish ${manifest.slides.pages.length} slides and ${manifest.resources.length} resources.`);
+
 
