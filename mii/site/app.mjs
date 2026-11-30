@@ -136,7 +136,7 @@ function render(resources) {
       const heading = document.createElement('h2');heading.className = 'session-title';heading.textContent = 'Session 2: AI-Powered Measurement';main.append(heading);session2HeadingAdded = true;
     }
     const section = document.createElement('section');section.className = 'resource-section';
-    const heading = document.createElement('h3');heading.className = 'resource-title';heading.textContent = resource.title;
+    const heading = document.createElement('h3');heading.className = 'resource-title';heading.textContent = String.fromCharCode(65 + index) + '. ' + resource.title;
     section.append(heading);main.append(section);
     if(resource.kind === 'prompt')renderPrompt(resource,section);else if(resource.kind === 'prompt-set')renderPromptSet(resource,section);else renderDocument(resource,section,generation);
   });
