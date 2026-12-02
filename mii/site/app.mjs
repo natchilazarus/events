@@ -1,6 +1,21 @@
+import {deriveKey, open} from './crypto.mjs';
+
 const main = document.querySelector('#main');
+const gate = document.querySelector('#gate');
+const form = document.querySelector('#unlock-form');
+const input = document.querySelector('#password');
+const unlockButton = document.querySelector('#unlock-button');
+const unlockError = document.querySelector('#unlock-error');
+const objectUrls = new Set();
+let key;
 let observer;
 let renderGeneration = 0;
+
+async function getFile(path) {
+  const response = await fetch(new URL(path,location.href),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!response.ok)throw new Error('File unavailable');
+  return new Uint8Array(await response.arrayBuffer());
+}
 
 function safePrompt(prompt) {
   return prompt && typeof prompt.title === 'string' && typeof prompt.text === 'string' && prompt.text.trim().length > 0;
@@ -10,9 +25,9 @@ function safeResource(resource) {
   if(resource?.kind === 'prompt')return safePrompt(resource);
   if(resource?.kind === 'prompt-set')return typeof resource.title === 'string' && Array.isArray(resource.prompts) && resource.prompts.length > 0 && resource.prompts.every(safePrompt);
   return resource?.kind === 'document' && typeof resource.title === 'string'
-    && /^content\/[a-z0-9-]+\.pdf$/.test(resource.source?.path)
+    && /^content\/[a-z0-9-]+\.enc$/.test(resource.source?.path) && typeof resource.source?.id === 'string' && /^[a-z0-9-]+$/.test(resource.source.id)
     && Array.isArray(resource.pages) && resource.pages.length > 0
-    && resource.pages.every(page => /^content\/[a-z0-9-]+\.jpg$/.test(page.path) && Number.isFinite(page.ratio) && page.ratio > 0);
+    && resource.pages.every(page => /^content\/[a-z0-9-]+\.enc$/.test(page.path) && typeof page.id === 'string' && /^[a-z0-9-]+$/.test(page.id) && Number.isFinite(page.ratio) && page.ratio > 0);
 }
 
 async function copyText(text) {
@@ -75,8 +90,11 @@ async function loadPage(figure, page, generation) {
   if(figure.dataset.loading === 'yes')return;
   figure.dataset.loading = 'yes';
   try {
+    const bytes = await open(key,await getFile('./' + page.path),'page:' + page.id);
+    if(generation !== renderGeneration)return;
+    const url = URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));objectUrls.add(url);
     const image = document.createElement('img');
-    image.alt = page.alt || 'PDF page';image.decoding = 'async';image.src = new URL('./' + page.path,location.href).href;
+    image.alt = page.alt || 'PDF page';image.decoding = 'async';image.src = url;
     await image.decode();
     if(generation !== renderGeneration)return;
     figure.replaceChildren(image);figure.classList.remove('pending');figure.removeAttribute('aria-busy');
@@ -110,9 +128,20 @@ function renderDocument(resource, section, generation) {
     if(details.open && !previewReady && generation === renderGeneration){previewReady = true;renderStack(resource,preview,generation);}
   });
   const actions = document.createElement('div');actions.className = 'document-actions';
-  const download = document.createElement('a');download.className = 'download-pdf';download.textContent = 'Download PDF';
-  download.href = './' + resource.source.path;download.download = resource.title.replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'') + '.pdf';
-  actions.append(download);section.append(details,actions);
+  const download = document.createElement('button');download.type = 'button';download.className = 'download-pdf';download.textContent = 'Download PDF';
+  const status = document.createElement('span');status.className = 'copy-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  download.addEventListener('click',async () => {
+    download.disabled = true;status.textContent = '';
+    try {
+      const bytes = await open(key,await getFile('./' + resource.source.path),'source:' + resource.source.id);
+      if(new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-')throw new Error('Invalid PDF');
+      const url = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));objectUrls.add(url);
+      const link = document.createElement('a');link.href = url;link.download = resource.title.replace(/[^a-z0-9]+/gi,'-').replace(/^-+|-+$/g,'') + '.pdf';
+      document.body.append(link);link.click();link.remove();
+    } catch {status.textContent = 'Unable to download the PDF. Please try again.';}
+    finally {download.disabled = false;}
+  });
+  actions.append(download,status);section.append(details,actions);
 }
 
 function render(resources) {
@@ -143,23 +172,25 @@ function render(resources) {
   main.setAttribute('aria-busy','false');
 }
 
-async function start() {
-  main.setAttribute('aria-busy','true');
+form.addEventListener('submit',async event => {
+  event.preventDefault();
+  unlockButton.disabled = true;unlockButton.textContent = 'Opening…';input.setAttribute('aria-invalid','false');unlockError.textContent = '';
   try {
-    const response = await fetch('./content/resources.json',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
-    if(!response.ok)throw new Error('Resources unavailable');
-    const manifest = await response.json();
+    const config = JSON.parse(new TextDecoder().decode(await getFile('./content/crypto.json')));
+    const candidate = await deriveKey(input.value,config);
+    const manifest = JSON.parse(new TextDecoder().decode(await open(candidate,await getFile('./content/manifest.enc'),'manifest')));
     if(manifest.format !== 1 || !Array.isArray(manifest.resources) || !manifest.resources.every(safeResource))throw new Error('Invalid resource manifest');
+    key = candidate;
     render(manifest.resources);
-  } catch {
-    main.setAttribute('aria-busy','false');main.replaceChildren();
-    const title = document.createElement('h1');title.className = 'page-title';title.textContent = 'Resources';
-    const message = document.createElement('p');message.className = 'load-error';message.setAttribute('role','alert');message.textContent = 'Unable to load the resources. Please try again.';
-    const retry = document.createElement('button');retry.type = 'button';retry.className = 'copy-prompt';retry.textContent = 'Try again';retry.addEventListener('click',() => {void start();});
-    const subtitle = document.createElement('p');subtitle.className = 'page-subtitle';subtitle.textContent = "For MII MENA Webinar - Dec 2026, by Natchi Lazarus";
-    main.append(title,subtitle,message,retry);
+    input.value = '';gate.hidden = true;main.hidden = false;main.focus({preventScroll:true});
+  } catch (error) {
+    if(error.name === 'OperationError'){
+      unlockError.textContent = 'That password is incorrect. Please try again.';input.setAttribute('aria-invalid','true');input.focus();
+    } else unlockError.textContent = 'Unable to open the resources. Please refresh and try again.';
   }
-}
+  finally {unlockButton.disabled = false;unlockButton.textContent = 'View resources';}
+});
 
-void start();
+addEventListener('pagehide',() => {objectUrls.forEach(url => URL.revokeObjectURL(url));objectUrls.clear();});
+
 

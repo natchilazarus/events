@@ -98,8 +98,8 @@ for(const document of manifest.resources){
 }
 for(const name of await readdir('site/content'))if(!retained.has(name))await rm(join('site/content',name));
 await rm('dist',{recursive:true,force:true});await mkdir('dist/mii/content',{recursive:true});
-const expectedFiles=new Set(['.nojekyll','robots.txt','mii/content/resources.json']);
-for(const file of ['index.html','styles.css','app.mjs','favicon.svg','robots.txt','.nojekyll']){
+const expectedFiles=new Set(['.nojekyll','robots.txt','mii/content/manifest.enc','mii/content/crypto.json']);
+for(const file of ['index.html','styles.css','app.mjs','crypto.mjs','favicon.svg','robots.txt','.nojekyll']){
   await cp(join('site',file),join('dist/mii',file));expectedFiles.add('mii/'+file);
 }
 await writeFile('dist/.nojekyll','\n');await writeFile('dist/robots.txt','User-agent: *\nDisallow: /\n');
@@ -120,30 +120,30 @@ for(const resource of manifest.resources){
   }
   const bytes=await readEncrypted(resource.source.path,'source:'+resource.source.id);
   if(decoder.decode(bytes.subarray(0,5))!=='%PDF-'||bytes.length!==resource.source.bytes||createHash('sha256').update(bytes).digest('hex')!==resource.source.sha256)throw new Error('Resource PDF integrity check failed.');
-  const pdfPath='content/'+resource.id+'.pdf';
-  await writeFile(join('dist/mii',pdfPath),bytes);expectedFiles.add('mii/'+pdfPath);
+  await cp(join('site',resource.source.path),join('dist/mii',resource.source.path));expectedFiles.add('mii/'+resource.source.path);
   const pages=[];
   for(const page of resource.pages){
     const image=await readEncrypted(page.path,'page:'+page.id);
     if(image[0]!==255||image[1]!==216)throw new Error('Resource preview is not a JPEG.');
-    const path=page.path.replace(/\.enc$/,'.jpg');
-    await writeFile(join('dist/mii',path),image);expectedFiles.add('mii/'+path);
-    pages.push({id:page.id,path,ratio:page.ratio,alt:page.alt});
+    await cp(join('site',page.path),join('dist/mii',page.path));expectedFiles.add('mii/'+page.path);
+    pages.push({id:page.id,path:page.path,ratio:page.ratio,alt:page.alt});
   }
-  resources.push({id:resource.id,kind:'document',title:resource.title,pages,source:{path:pdfPath,bytes:resource.source.bytes,sha256:resource.source.sha256},version:resource.version,updatedAt:resource.updatedAt});
+  resources.push({id:resource.id,kind:'document',title:resource.title,pages,source:{id:resource.source.id,path:resource.source.path,bytes:resource.source.bytes,sha256:resource.source.sha256},version:resource.version,updatedAt:resource.updatedAt});
 }
-await writeFile('dist/mii/content/resources.json',JSON.stringify({format:1,resources,updatedAt:new Date().toISOString()})+'\n');
+await writeFile('dist/mii/content/manifest.enc',await seal(key,encoder.encode(JSON.stringify({format:1,resources,updatedAt:new Date().toISOString()})),'manifest'));
+await cp('site/content/crypto.json','dist/mii/content/crypto.json');
 
 const publicFiles=(await readdir('dist',{recursive:true})).filter(name=>!['mii','mii/content'].includes(name));
 if(publicFiles.some(name=>!expectedFiles.has(name))||[...expectedFiles].some(name=>!publicFiles.includes(name)))throw new Error('Unexpected public output files.');
-if(publicFiles.some(name=>/\.enc$|crypto\.(json|mjs)$|(?:^|\/)slides-/.test(name)))throw new Error('Private source material found in public output.');
+if(publicFiles.some(name=>/\.(pdf|jpe?g|png)$/i.test(name)||name.endsWith('/resources.json')||/(?:^|\/)slides-/.test(name)))throw new Error('Unencrypted resources found in the published output.');
 for(const file of publicFiles.filter(name=>/\.(html|mjs|css|json|txt|svg)$/i.test(name))){
   const body=await readFile(join('dist',file),'utf8');
   if(body.includes(password)||body.includes('download_url')||body.includes('oaiusercontent.com'))throw new Error('Publisher credentials found in the published output.');
 }
 const promptCount=resources.reduce((count,resource)=>count+(resource.kind==='prompt'?1:resource.prompts?.length||0),0);
-console.log(`Ready to publish ${resources.length} public resources and ${promptCount} copyable prompts.`);
+console.log(`Ready to publish ${resources.length} password-protected resources and ${promptCount} copyable prompts.`);
 console.log('Published files: '+JSON.stringify([...expectedFiles].sort()));
+
 
 
 
